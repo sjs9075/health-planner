@@ -78,6 +78,10 @@ input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;min-height:
 select{min-height:48px}
 summary{min-height:44px;padding:10px 0}
 .small{min-height:44px}
+[hidden]{display:none!important}
+.extras li{padding:10px 0;border-bottom:1px solid var(--line)}
+.extras [data-name]{margin:0 0 6px;font-size:16px}
+.log button{max-width:100%}
 input[type=number]{min-width:0}
 main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));padding-bottom:max(64px,env(safe-area-inset-bottom))}
 .meals li>div{min-width:0}
@@ -379,6 +383,37 @@ function buildRoutine(p){
   return {splitName,days,wk,legs,rir:lv.rir};
 }
 
+// ---------- 기구가 없을 때: 덤벨·바벨 대체 동작 [이름, 피해야 할 부위] ----------
+const DB_PRESS=['덤벨 벤치프레스',['shoulder']], ONE_ROW=['원암 덤벨 로우',[]], BB_ROW=['바벨 로우',['back']];
+const REAR=[['인클라인 덤벨 리어 델트 레이즈',[]],['리어 델트 레이즈',['back']]];
+const GOBLET=['고블릿 스쿼트',['knee','back']], BB_SQUAT=['바벨 스쿼트',['knee','back']];
+const FREE={
+ '바벨 벤치프레스':[DB_PRESS],
+ '체스트 프레스 머신':[DB_PRESS,['덤벨 플로어 프레스',['shoulder']],['바벨 벤치프레스',['shoulder']]],
+ '펙덱 플라이':[['덤벨 플라이',['shoulder']]],
+ '케이블 푸시다운':[['덤벨 킥백',[]],['바벨 라잉 트라이셉스 익스텐션',['shoulder']]],
+ '오버헤드 익스텐션':[['덤벨 오버헤드 익스텐션',['shoulder']],['덤벨 킥백',[]]],
+ '랫 풀다운':[ONE_ROW,['덤벨 풀오버',['shoulder']],BB_ROW],
+ '시티드 케이블 로우':[ONE_ROW,BB_ROW],
+ '체스트 서포티드 로우':[ONE_ROW,BB_ROW],
+ '바벨 로우':[['덤벨 벤트오버 로우',['back']],ONE_ROW],
+ '페이스 풀':REAR, '리버스 펙덱':REAR,
+ '바벨 컬':[['덤벨 컬',[]]],
+ '바벨 스쿼트':[GOBLET,['덤벨 스쿼트',['knee','back']]],
+ '레그 프레스':[GOBLET,BB_SQUAT],
+ '레그 익스텐션':[['덤벨 리버스 런지',['knee']],['불가리안 스플릿 스쿼트',['knee']]],
+ '레그 컬':[['덤벨 레그 컬',[]],['덤벨 루마니안 데드리프트',['back']]],
+ '루마니안 데드리프트':[['덤벨 루마니안 데드리프트',['back']]],
+ '힙 쓰러스트':[['덤벨 힙 쓰러스트',[]]],
+ '카프 레이즈':[['덤벨 카프 레이즈',[]]]};
+const family=n=>n.replace(/^(덤벨|바벨) /,'');
+// 헬스장 루틴에서만. 통증·경력(초보는 바벨 제외)·그날 유형의 제외 목록을 통과한 것
+function freeFor(name,type,p){
+  if(p.place!=='gym') return [];
+  const ban=((DAY[type]||[])[4]||{}).ban||[];
+  return (FREE[name]||[]).filter(([n,hurt])=>!hurt.some(x=>p.pain.includes(x))&&!ban.includes(n)&&!(p.level===0&&(/^바벨/.test(n)||NOT_FOR_BEGINNER.includes(n)))).map(x=>x[0]);
+}
+
 // ---------- 식단: 100g당 [탄, 단, 지] ----------
 const FOOD={rice:['현미밥',32,3,1],oat:['오트밀(건조)',66,13,7],sweet:['고구마',31,1.5,0.2],chicken:['닭가슴살',0,23,2],
  egg:['계란',1,13,10],beef:['소고기 우둔',0,21,6],fish:['고등어 외 생선',0,20,10],tofu:['두부',3,9,5],yogurt:['그릭 요거트(무가당)',4,9,4],
@@ -507,10 +542,67 @@ function historyHtml(){
   const list=work.length?`<ul class="stretch">${work.map(w=>`<li><span>${w.date} · ${String(w.day).replace(/[<>&]/g,'')}</span><span>${w.sets.length}개 운동</span></li>`).join('')}</ul>`:'<p class="sub">운동 뒤에 무게와 횟수를 적고 저장하면 다음 목표를 알려 드려요.</p>';
   return table+'<div class="label">최근 운동</div>'+list+(body.length||work.length?'<button type="button" class="small" data-clear>기록 모두 지우기</button>':'');
 }
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// 그 날 화면에 이미 있는 운동 이름 (except 줄은 제외)
+function namesOn(panel,except){
+  return [...panel.querySelectorAll('[data-move],[data-extra]')].filter(li=>li!==except).map(li=>li.matches('[data-move]')?li.querySelector('.ex').textContent:li.querySelector('[data-name]').value.trim()).filter(Boolean);
+}
+// 다음에 바꿀 덤벨·바벨 동작. 원래 운동 → 대체 1 → 대체 2 → 원래 순서로 돈다
+function nextFree(item,type,used){
+  const base=item.base||item.name, cycle=[base,...freeFor(base,type,view.plan)], at=cycle.indexOf(item.name);
+  for(let i=1;i<cycle.length;i++){const n=cycle[(at+i)%cycle.length]; if(!used.some(u=>family(u)===family(n))) return n;}
+}
+function freeLabel(item,next){return next===(item.base||item.name)?'원래대로: '+next:'기구가 없으면: '+next;}
+function showMove(li,item){
+  const panel=li.closest('[data-panel]'), type=view.routine.days[panel.dataset.panel].type;
+  li.querySelector('.ex').textContent=item.name;
+  li.querySelector('[data-kg]').value='';li.querySelector('[data-reps]').value='';
+  li.querySelector('[data-kg]').setAttribute('aria-label',item.name+' 무게 kg');li.querySelector('[data-reps]').setAttribute('aria-label',item.name+' 횟수');
+  li.querySelector('.hint').textContent=nextHint(lastSet(load('workouts'),item.name),item.reps);
+}
+// 운동이 바뀌면 다른 줄의 추천도 겹치지 않게 다시 계산
+function refreshFree(panel){
+  const day=view.routine.days[panel.dataset.panel];
+  panel.querySelectorAll('[data-move]').forEach(li=>{
+    const item=day.list[li.dataset.move], button=li.querySelector('[data-free]'), next=nextFree(item,day.type,namesOn(panel,li));
+    button.hidden=!next; if(next) button.textContent=freeLabel(item,next);
+    const change=li.querySelector('[data-swap]'), used=namesOn(panel,li);
+    if(change) change.hidden=!item.alts.some(n=>n!==item.name&&!used.includes(n));
+  });
+}
+function useFree(button){
+  const li=button.closest('[data-move]'), panel=li.closest('[data-panel]'), day=view.routine.days[panel.dataset.panel], item=day.list[li.dataset.move];
+  const next=nextFree(item,day.type,namesOn(panel,li)); if(!next) return;
+  item.base=item.base||item.name; item.name=next;
+  showMove(li,item); refreshFree(panel);
+}
+// 상급자 추가 운동 칸: 날짜 유형별로 이름을 저장
+function extraRow(name){
+  const last=name&&lastSet(load('workouts'),name);
+  return `<li data-extra><input data-name list="exnames" maxlength="30" placeholder="운동 이름" aria-label="추가한 운동 이름" value="${esc(name)}">
+    <div class="log"><input type="number" inputmode="decimal" min="0" max="500" step="0.5" data-kg aria-label="추가 운동 무게 kg" placeholder="kg"><input type="number" inputmode="numeric" min="0" max="100" data-reps aria-label="추가 운동 횟수" placeholder="횟수"><button type="button" class="small" data-del>칸 삭제</button><small class="hint">${nextHint(last,'')}</small></div></li>`;
+}
+function keepExtras(panel){
+  const day=view.routine.days[panel.dataset.panel].title;
+  const rows=[...panel.querySelectorAll('[data-extra] [data-name]')].map(x=>x.value.trim()).filter(Boolean).map(name=>({day,name}));
+  const main=view.routine.days[panel.dataset.panel].list.map(e=>e.name), all=load('extras');
+  const hidden=all.filter(x=>x.day===day&&main.includes(x.name)&&!rows.some(r=>r.name===x.name));
+  return keep('extras',all.filter(x=>x.day!==day).concat(hidden,rows));
+}
+function renameExtra(input){
+  const li=input.closest('[data-extra]'), panel=li.closest('[data-panel]'), message=panel.querySelector('[data-saved]'), name=input.value.trim();
+  input.value=name; message.textContent='';
+  if(name&&namesOn(panel,li).includes(name)){input.value='';message.textContent='이 날에 이미 있는 운동이에요. 다른 이름을 적어 주세요.';}
+  li.querySelector('.hint').textContent=input.value?nextHint(lastSet(load('workouts'),input.value),''):'';
+  if(!keepExtras(panel)) message.textContent='이 브라우저에서는 저장할 수 없어요.';
+  refreshFree(panel);
+}
 function saveDay(index){
   const panel=$('result').querySelector(`[data-panel="${index}"]`), message=panel.querySelector('[data-saved]');
-  const sets=[...panel.querySelectorAll('[data-move]')].map(li=>({name:li.querySelector('.ex').textContent,kg:Number(li.querySelector('[data-kg]').value)||0,reps:Number(li.querySelector('[data-reps]').value)||0}))
-    .filter(x=>x.reps>0&&x.reps<=100&&x.kg>=0&&x.kg<=500);
+  const extra=[...panel.querySelectorAll('[data-extra]')];
+  if(extra.some(li=>!li.querySelector('[data-name]').value.trim()&&li.querySelector('[data-reps]').value)){message.textContent='추가한 칸에 운동 이름을 적어 주세요.';return;}
+  const sets=[...panel.querySelectorAll('[data-move],[data-extra]')].map(li=>({name:li.matches('[data-move]')?li.querySelector('.ex').textContent:li.querySelector('[data-name]').value.trim(),kg:Number(li.querySelector('[data-kg]').value)||0,reps:Number(li.querySelector('[data-reps]').value)||0}))
+    .filter(x=>x.name&&x.reps>0&&x.reps<=100&&x.kg>=0&&x.kg<=500);
   if(!sets.length){message.textContent='횟수를 한 칸 이상 적어 주세요. 맨몸 운동은 무게를 비워도 돼요.';return;}
   const day=view.routine.days[index].title, date=today();
   const all=load('workouts'), old=all.find(x=>x.date===date&&x.day===day);
@@ -521,18 +613,18 @@ function saveDay(index){
 }
 function swap(button){
   const li=button.closest('[data-move]'), panel=li.closest('[data-panel]');
-  const item=view.routine.days[panel.dataset.panel].list[li.dataset.move];
-  const next=item.alts.shift(); item.alts.push(item.name); item.name=next;
-  li.querySelector('.ex').textContent=next;
-  li.querySelector('[data-kg]').value='';li.querySelector('[data-reps]').value='';
-  li.querySelector('.hint').textContent=nextHint(lastSet(load('workouts'),next),item.reps);
+  const item=view.routine.days[panel.dataset.panel].list[li.dataset.move], used=namesOn(panel,li);
+  const at=item.alts.findIndex(n=>!used.includes(n)&&n!==item.name); if(at<0) return;
+  const next=item.alts.splice(at,1)[0]; item.alts.push(item.base||item.name); item.name=next; delete item.base;
+  showMove(li,item); refreshFree(panel);
 }
 
 function render(input){
   const p=resolve(input), pf=profile(p);
   const n=calc(p), r=buildRoutine(p), meals=buildMeals(n,{count:Number(p.meals),avoid:p.avoid,variant:mealVariant});
   const history=load('workouts'), last=name=>lastSet(history,name);
-  view={routine:r,nutrition:n,input:p};
+  view={routine:r,nutrition:n,input:p,plan:p};
+  const extras=load('extras');
   const warns=[];
   if(n.underweight) warns.push('BMI가 18.5 미만이라 칼로리를 줄이지 않았어요. 감량보다 상담을 권해요.');
   if(p.level===0&&p.days>=5) warns.push('초보자가 주 5회 이상 하면 회복이 부족할 수 있어요. 3~4일부터 시작해도 좋아요.');
@@ -574,30 +666,40 @@ function render(input){
     <ul class="stretch">${d.stretch.map(x=>`<li><span>${x[0]}</span><span>${x[1]}</span></li>`).join('')||'<li>통증 부위를 빼고 나니 추천할 동작이 없어요. 걷기만 하고, 동작은 전문가에게 확인해 주세요.</li>'}</ul>
     <div class="label">본 운동${sub(d.title)?' · '+sub(d.title):''}</div>
     <ol class="moves">${d.list.map((e,j)=>`<li data-move="${j}"><div class="name"><span class="ex">${e.name}</span>${e.weak?'<span class="tag">약점 보강</span>':''}<small>세트 사이 ${e.rest}초 휴식</small></div><div class="dose">${e.sets}세트<small>${e.reps.includes('초')?e.reps:e.reps+'회'}</small></div>
-      <div class="log"><input type="number" inputmode="decimal" min="0" max="500" step="0.5" data-kg aria-label="${e.name} 무게 kg" placeholder="kg"><input type="number" inputmode="numeric" min="0" max="100" data-reps aria-label="${e.name} 횟수" placeholder="횟수">${e.alts.length?'<button type="button" class="small" data-swap>운동 바꾸기</button>':''}<small class="hint">${nextHint(last(e.name),e.reps)}</small></div></li>`).join('')}</ol>
+      <div class="log"><input type="number" inputmode="decimal" min="0" max="500" step="0.5" data-kg aria-label="${e.name} 무게 kg" placeholder="kg"><input type="number" inputmode="numeric" min="0" max="100" data-reps aria-label="${e.name} 횟수" placeholder="횟수">${e.alts.length?'<button type="button" class="small" data-swap>운동 바꾸기</button>':''}<button type="button" class="small" data-free hidden></button><small class="hint">${nextHint(last(e.name),e.reps)}</small></div></li>`).join('')}</ol>
+    ${p.level===2?`<div class="label">내가 추가한 운동</div><ul class="extras">${extras.filter(x=>x.day===d.title&&!d.list.some(e=>e.name===x.name)).map(x=>extraRow(x.name)).join('')}</ul><button type="button" class="small wide" data-add>+ 운동 칸 추가</button>`:''}
     <button type="button" class="small wide" data-save="${i}">이 날 운동 기록 저장</button><div class="sub" data-saved="${i}" role="status"></div>
   </section>`).join('')}
   <p class="sub">무게는 마지막 세트에서 ${r.rir} 더 할 수 있는 정도로 잡고, 횟수 상한을 채우면 올려 주세요.</p>
+  <datalist id="exnames">${[...new Set(Object.values(EX[p.place]).flat().map(e=>e[0]).concat(p.place==='gym'?Object.values(FREE).flat().map(e=>e[0]):[]))].map(n=>`<option value="${n}">`).join('')}</datalist>
   <h2>하루 식단</h2>
   <button type="button" class="small" data-remeal>다른 메뉴 보기</button>
   <p>탄수화물 <b>${n.carb}g</b> · 단백질 <b>${n.protein}g</b> · 지방 <b>${n.fatG}g</b></p>
   <ul class="meals">${mealRows(meals)}</ul>
   <p class="sub">고기·생선·계란은 조리 전, 밥·고구마는 조리 후, 오트밀은 건조 무게예요. 닭가슴살은 생선·두부로, 현미밥은 고구마로 바꿔도 돼요. 알레르기 음식은 위 "빼는 음식"에서 선택해 주세요. 가공식품의 성분표도 확인해 주세요.</p>
   <h2>변화 기록</h2><div id="history">${historyHtml()}</div>`;
+  $('result').querySelectorAll('[data-panel]').forEach(refreshFree);
 }
 
 $('result').addEventListener('click',e=>{
   if(e.target.closest('[data-swap]')) return swap(e.target.closest('[data-swap]'));
+  if(e.target.closest('[data-free]')) return useFree(e.target.closest('[data-free]'));
+  const add=e.target.closest('[data-add]');
+  if(add){const list=add.previousElementSibling;list.insertAdjacentHTML('beforeend',extraRow(''));list.lastElementChild.querySelector('[data-name]').focus();return;}
+  const del=e.target.closest('[data-del]');
+  if(del){const panel=del.closest('[data-panel]');del.closest('[data-extra]').remove();if(!keepExtras(panel)) panel.querySelector('[data-saved]').textContent='이 브라우저에서는 저장할 수 없어요.';refreshFree(panel);return;}
   const save=e.target.closest('[data-save]'); if(save) return saveDay(Number(save.dataset.save));
   if(e.target.closest('[data-remeal]')){mealVariant++;return remeal();}
   if(e.target.closest('[data-clear]')){
-    if(confirm('저장한 인바디·운동 기록을 모두 지울까요? 되돌릴 수 없어요.')){try{localStorage.removeItem('body');localStorage.removeItem('workouts')}catch(_){}$('history').innerHTML=historyHtml();}
+    if(confirm('저장한 인바디·운동 기록과 직접 추가한 운동 칸을 모두 지울까요? 되돌릴 수 없어요.')){try{['body','workouts','extras'].forEach(k=>localStorage.removeItem(k))}catch(_){}$('result').querySelectorAll('[data-extra]').forEach(li=>li.remove());$('result').querySelectorAll('[data-panel]').forEach(refreshFree);$('history').innerHTML=historyHtml();}
     return;
   }
   const tab=e.target.closest('[data-day]'); if(!tab) return;
   $('result').querySelectorAll('[data-day]').forEach(b=>b.setAttribute('aria-pressed',b===tab));
   $('result').querySelectorAll('[data-panel]').forEach(s=>s.hidden=s.dataset.panel!==tab.dataset.day);
 });
+
+$('result').addEventListener('change',e=>{if(e.target.matches('[data-name]')) renameExtra(e.target);});
 
 function mealRows(meals){
   return meals.map(m=>`<li><b>${m.name}</b><div>${m.items.join(', ')}</div><div class="kcal">${m.kcal}kcal<small>단백질 ${Math.round(m.p)}g</small></div></li>`).join('');
