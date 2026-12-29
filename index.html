@@ -95,6 +95,10 @@ main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env
   .meals li{grid-template-columns:40px 1fr}.meals .kcal{grid-column:2;text-align:left}
   .log{grid-column:1/-1}
 }
+#sync{margin-top:32px}
+textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:10px;width:100%;margin-top:4px}
+#checkin label,#sync details label{margin:12px 0}
+#sync .small{margin:6px 6px 0 0}
 </style>
 </head>
 <body>
@@ -164,7 +168,27 @@ main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env
 
 <div id="done" class="sub" role="status"></div>
 <div id="result"></div>
-<footer class="sub">일반적인 추정식에 따른 참고용이며 의학적 조언이 아니에요. 질환, 임신, 통증이 있으면 전문가와 먼저 상담해 주세요. 입력값은 이 기기의 브라우저에만 저장돼요.</footer>
+<details id="sync"><summary>주간 점검 · 내 구글 시트로 보내기</summary>
+<p class="sub">일주일에 한 번 적어 보내면 코치가 읽어요. 보내기를 누른 내용만 내 구글 시트로 전송돼요.</p>
+<form id="checkin">
+<label>날짜<input type="date" id="ci-date" required></label>
+<label>체중 (kg)<input type="number" inputmode="decimal" id="ci-weight" min="25" max="300" step="0.1" required></label>
+<label>최근 7일 운동 횟수<input type="number" inputmode="numeric" id="ci-sessions" min="0" max="14"></label>
+<label>하루 평균 식사 (양까지)<textarea id="ci-meals" rows="3" maxlength="500" placeholder="예: 아침 계란 3개·밥 200g, 점심 학식, 저녁 닭가슴살 200g·밥 200g"></textarea></label>
+<label>특이사항<textarea id="ci-note" rows="2" maxlength="300" placeholder="컨디션, 통증, 일정 등"></textarea></label>
+<button type="submit" class="small wide">저장하고 시트로 보내기</button>
+</form>
+<div id="sync-msg" class="sub" role="status"></div>
+<details><summary>시트 연결 설정</summary>
+<label>웹 앱 주소<input id="sync-url" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label>
+<label>비밀 키<input id="sync-key" type="password" autocomplete="off"></label>
+<button type="button" class="small" id="sync-save">설정 저장</button>
+<button type="button" class="small" id="sync-old">기존 인바디 기록 보내기</button>
+<button type="button" class="small" id="sync-retry">못 보낸 기록 다시 보내기</button>
+<p class="sub">주소와 키는 이 브라우저에만 저장돼요. 아래 "기록 모두 지우기"를 눌러도 시트에 보낸 기록은 남아요.</p>
+</details>
+</details>
+<footer class="sub">일반적인 추정식에 따른 참고용이며 의학적 조언이 아니에요. 질환, 임신, 통증이 있으면 전문가와 먼저 상담해 주세요. 입력값은 이 기기의 브라우저에 저장돼요. "주간 점검"에서 보내기를 누른 기록만 내 구글 시트로 전송돼요.</footer>
 </main>
 
 <script id="logic">
@@ -828,7 +852,7 @@ $('result').addEventListener('click',e=>{
   const save=e.target.closest('[data-save]'); if(save) return saveDay(Number(save.dataset.save));
   if(e.target.closest('[data-remeal]')){mealVariant++;return remeal();}
   if(e.target.closest('[data-clear]')){
-    if(confirm('저장한 인바디·운동 기록과 직접 추가한 운동 칸을 모두 지울까요? 되돌릴 수 없어요.')){try{['body','workouts','extras'].forEach(k=>localStorage.removeItem(k))}catch(_){}$('result').querySelectorAll('[data-extra]').forEach(li=>li.remove());$('result').querySelectorAll('[data-panel]').forEach(refreshFree);$('history').innerHTML=historyHtml();}
+    if(confirm('저장한 인바디·운동 기록과 직접 추가한 운동 칸을 모두 지울까요? 되돌릴 수 없어요.')){try{['body','workouts','extras','syncQueue'].forEach(k=>localStorage.removeItem(k))}catch(_){}$('result').querySelectorAll('[data-extra]').forEach(li=>li.remove());$('result').querySelectorAll('[data-panel]').forEach(refreshFree);$('history').innerHTML=historyHtml();}
     return;
   }
   const tab=e.target.closest('[data-day]'); if(!tab) return;
@@ -996,6 +1020,74 @@ async function readShots(files){
   status.textContent=diff+(got.length?'읽은 값: '+got.join(', ')+'. 인바디 화면과 같은지 꼭 확인하고, 빈칸은 직접 채워 주세요.':'수치를 찾지 못했어요. 아래 칸에 직접 입력해 주세요.');
 }
 $('shot').addEventListener('change',e=>{if(e.target.files.length)readShots([...e.target.files])});
+</script>
+<script>
+// ---------- 주간 점검 → 내 구글 시트 ----------
+(function(){
+const msg=t=>{$('sync-msg').textContent=t};
+const config=()=>{try{return JSON.parse(localStorage.getItem('syncConfig'))||{}}catch(_){return {}}};
+const validUrl=u=>/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u);
+const shift=(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10);
+const week=date=>load('workouts').filter(w=>isDate(w.date)&&w.date>shift(date,-7)&&w.date<=date);
+function fill(){
+  const days=new Set(week($('ci-date').value||today()).map(w=>w.date)).size;
+  $('ci-sessions').value=days||'';
+}
+function queue(records){
+  // 같은 날짜는 합쳐서 한 건으로
+  const q=load('syncQueue');
+  records.forEach(r=>{const i=q.findIndex(x=>x.date===r.date); if(i<0) q.push(r); else q[i]=Object.assign({},q[i],r);});
+  return keep('syncQueue',q);
+}
+let busy=false;
+async function flush(){
+  const c=config();
+  if(!validUrl(c.url||'')||!c.key){msg('이 기기에 저장했어요. 보내려면 "시트 연결 설정"을 먼저 채워 주세요.');return;}
+  if(busy) return; busy=true;
+  let sent=0, error='';
+  try{
+    for(let q=load('syncQueue');q.length;q=load('syncQueue')){
+      const record=q[0]; msg(`보내는 중… (남은 ${q.length}건)`);
+      // text/plain 으로 보내야 Apps Script가 사전 요청 없이 받아요
+      const res=await fetch(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({key:c.key,record})});
+      const out=await res.json();
+      if(!out.ok) throw new Error(out.error||'저장 실패');
+      const rest=load('syncQueue'), at=rest.findIndex(x=>JSON.stringify(x)===JSON.stringify(record));
+      if(at>=0) rest.splice(at,1);
+      if(!keep('syncQueue',rest)) break;
+      sent++;
+    }
+  }catch(e){error=e instanceof TypeError||e instanceof SyntaxError?'연결할 수 없어요':e.message;}
+  busy=false;
+  msg(error?`보내지 못했어요: ${error}. 기록은 남아 있으니 나중에 다시 보내 주세요.`:`시트에 ${sent}건 저장했어요.`);
+}
+$('checkin').addEventListener('submit',e=>{
+  e.preventDefault();
+  const date=$('ci-date').value, weight=Number($('ci-weight').value);
+  const works=week(date).map(w=>`${w.date.slice(5)} ${String(w.day).split(' · ')[0]}: ${w.sets.map(s=>`${s.name} ${s.kg?s.kg+'kg×':''}${s.reps}`).join(', ')}`).join(' / ').slice(0,800);
+  const record={date,weight,sessions:$('ci-sessions').value===''?'':Number($('ci-sessions').value),workouts:works,meals:$('ci-meals').value.trim(),note:$('ci-note').value.trim()};
+  const body=load('body'), old=body.find(x=>x.date===date);
+  keep('body',body.filter(x=>x!==old).concat(Object.assign({date,smm:null,fat:null},old,{weight})).sort((a,b)=>a.date.localeCompare(b.date)));
+  if($('history')) $('history').innerHTML=historyHtml();
+  if(!queue([record])){msg('이 브라우저에서는 저장할 수 없어요.');return;}
+  flush();
+});
+$('sync-save').addEventListener('click',()=>{
+  const url=$('sync-url').value.trim(), key=$('sync-key').value.trim();
+  if(!validUrl(url)||!key){msg('주소는 https://script.google.com/macros/s/…/exec 형태여야 하고, 키도 필요해요.');return;}
+  msg(keep('syncConfig',{url,key})?'설정을 저장했어요.':'이 브라우저에서는 저장할 수 없어요.');
+});
+$('sync-old').addEventListener('click',()=>{
+  const rows=load('body').filter(x=>isDate(x.date)).map(x=>({date:x.date,weight:x.weight,smm:x.smm??'',fat:x.fat??''}));
+  if(!rows.length){msg('보낼 기존 기록이 없어요.');return;}
+  queue(rows); flush();
+});
+$('sync-retry').addEventListener('click',()=>{if(!load('syncQueue').length){msg('못 보낸 기록이 없어요.');return;} flush();});
+$('ci-date').value=today(); fill();
+$('ci-date').addEventListener('change',fill);
+$('sync').addEventListener('toggle',()=>{if(!$('ci-sessions').value) fill();});
+const c=config(); $('sync-url').value=c.url||''; $('sync-key').value=c.key||'';
+})();
 </script>
 </body>
 </html>
