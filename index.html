@@ -79,6 +79,10 @@ select{min-height:48px}
 summary{min-height:44px;padding:10px 0}
 .small{min-height:44px}
 [hidden]{display:none!important}
+.moves .tip{grid-column:2/-1;margin:0}.tip summary{min-height:44px;color:var(--accent)}
+.tip div div{font-size:14px;padding:3px 0}.tip b{margin-right:4px}
+.weeks td,.weeks th{white-space:normal;vertical-align:top}.weeks td:first-child{white-space:nowrap}
+.note p{font-size:15px}
 .extras li{padding:10px 0;border-bottom:1px solid var(--line)}
 .extras [data-name]{margin:0 0 6px;font-size:16px}
 .log button{max-width:100%}
@@ -321,7 +325,125 @@ function splitFor(days,level,legs){
 }
 
 // 경력별 기준: 복합·보조 세트, 하루 최대 운동 수 배율, 여유 횟수
-const LEVEL=[{comp:3,iso:2,cap:5,rir:'2~3회'},{comp:4,iso:3,cap:7,rir:'1~2회'},{comp:4,iso:3,cap:8,rir:'0~2회'}];
+// lead: 주 운동 최소 휴식(초), warm: 주 운동 준비 세트 [무게 %, 횟수]
+const LEVEL=[{comp:3,iso:2,cap:5,rir:'2~4회',lead:90,warm:[[50,10],[70,6]]},
+ {comp:4,iso:3,cap:7,rir:'1~3회',lead:120,warm:[[40,8],[60,5],[80,2]]},
+ {comp:4,iso:3,cap:8,rir:'복합 1~2회, 고립 0~2회',lead:150,warm:[[40,8],[60,5],[75,3],[85,1]]}];
+
+// ---------- 경력·성별 코치: 이 페이지의 규칙이며 실제 트레이너의 지도가 아님 ----------
+const UPPER=['chest','frontsh','triceps','back','rearsh','biceps'];
+const WIDER={'10~12':'10~15','8~10':'8~12','6~10':'6~12','8~12':'8~15','6~8':'6~10'};
+const ROLE={m:['남성 입문 트레이너','남성 중급 전문 트레이너','남성 상급 보디빌딩 코치'],
+            f:['여성 입문 트레이너','여성 중급 전문 트레이너','여성 상급 보디빌딩 코치']};
+const FOCUS=['이번 달 목표는 무게가 아니라 <b>같은 자세로 반복하기</b>와 빠지지 않고 나오기예요.',
+ '<b>강도 조절</b>이 핵심이에요. 주 운동은 여유 횟수를 지키고, 기록이 오르는지 매주 확인해요.',
+ '<b>부위별 주간 세트와 피로</b>를 함께 관리해요. 주 운동은 실패까지 가지 않고, 고립 운동에서 끝까지 짜요.'];
+const GOALTIP={cut:'감량 중에는 <b>쓰던 무게를 지키는 것</b>이 먼저예요. 힘들면 무게보다 세트를 먼저 줄여요.',
+ bulk:'근육 증가는 <b>횟수나 무게가 조금씩 오르는지</b>가 기준이에요. 체중도 같이 기록해요.',
+ recomp:'감량하며 근육을 지키려면 <b>단백질, 수면, 운동 기록</b>을 같이 챙겨요.',
+ keep:'오래 할 수 있는 정도가 가장 좋아요. <b>아프지 않고 꾸준히</b>가 목표예요.'};
+const SEXTIP={m:['벤치나 컬만 늘리지 말고 <b>등과 하체도 같은 정성으로</b> 해요.','반동을 써서 올린 무게는 기록으로 치지 않아요.','어깨·팔꿈치·허리의 뻐근함이 이어지면 무게를 내려요.'],
+ f:['상체는 원판 한 단계가 크게 느껴지면 <b>횟수를 먼저 늘리고</b> 작은 단위(1kg 안팎)로 올려요.','상체는 횟수 폭을 넓혀 뒀어요. <b>작은 단위로 증량</b>하면 정체를 줄일 수 있어요.','컨디션이나 월경 증상이 심한 날은 여유 횟수를 더 남겨도 괜찮아요. 기록해 두고 비교해요.']};
+const HEALTH_F='임신·산후이거나, 골반저 증상이 있거나, 월경이 3개월 넘게 없거나, 심한 피로·어지럼이 이어지면 운동량을 늘리기 전에 의료진과 상담해 주세요.';
+const WEEKS=[[['1주','동작 익히기','3~4회 남기기'],['2주','같은 무게로 횟수 늘리기','3회'],['3주','횟수 상한을 채운 운동만 조금 증량','2~3회'],['4주','자세 점검, 피곤하면 하루 더 쉬기','2~3회']],
+ [['1주','기준 무게 잡기','3회'],['2주','횟수 또는 무게 올리기','2회'],['3주','가장 힘든 주','1~2회'],['4주','기록 점검. 떨어지거나 피곤하면 세트 30~50% 줄이기','2~3회']],
+ [['1주','기준 잡기, 기법은 가볍게','2~3회'],['2주','무게·횟수 누적','1~2회'],['3주','고립 마지막 세트는 끝까지','복합 1~2 · 고립 0~1회'],['4주','피로가 쌓였으면 디로드: 무게 유지, 세트 절반','3회 이상']]];
+// 통증이 있거나 60세 이상이면 끝까지 밀어붙이는 안내를 빼고 여유를 남김
+const SAFE_FOCUS='통증이나 나이를 고려해 <b>어느 세트도 끝까지 가지 않고</b> 자세가 편한 범위에서 해요.';
+const SAFE_WEEKS=[['1주','편한 무게와 범위 찾기','4회'],['2주','통증이 없으면 횟수 조금 늘리기','3~4회'],['3주','횟수 상한을 채운 운동만 조금 증량','2~4회'],['4주','통증·피로 점검, 있으면 세트 줄이기','3~4회']];
+const coach=p=>({role:ROLE[p.sex][p.level],points:[careful(p)?SAFE_FOCUS:FOCUS[p.level],GOALTIP[p.goal],SEXTIP[p.sex][p.level]],weeks:careful(p)?SAFE_WEEKS:WEEKS[p.level],health:p.sex==='f'?HEALTH_F:''});
+const careful=p=>p.pain.length>0||p.age>=60;
+// 운동별 여유 횟수
+function rirFor(item,p,light){
+  if(light) return '3~4회';
+  if(careful(p)) return '2~4회';
+  return p.level<2?LEVEL[p.level].rir:item.compound?'1~2회':'0~2회';
+}
+// 준비 세트: 지난 무게가 있으면 kg으로
+function warmFor(level,kg,name=''){
+  const bar=/^바벨/.test(name), unit=bar?2.5:1; // 바벨은 원판 단위, 빈 바(20kg)보다 가벼울 수 없음
+  return LEVEL[level].warm.map(([pct,reps])=>{
+    const w=kg&&Math.round(kg*pct/100/unit)*unit;
+    return (!kg?pct+'%':bar&&w<=20?'빈 바':w+'kg')+' × '+reps+'회';
+  }).join(' → ');
+}
+const TECH=['','드롭세트 1번: 마지막 세트 직후 무게를 20~30% 낮춰 자세가 유지되는 만큼 더','레스트-포즈 1번: 마지막 세트 뒤 15~20초 쉬고 같은 무게로 더, 두 번 반복'];
+const stepFor=(part,p,name)=>p.sex==='f'&&UPPER.includes(part)&&!/^바벨/.test(name)?1:2.5;
+// 부위별 주간 직접 세트 (추가한 칸은 제외)
+function weeklySets(routine){
+  const sum={};
+  for(const d of routine.days) for(const e of d.list) sum[e.part]=(sum[e.part]||0)+e.sets;
+  return sum;
+}
+
+// 운동별 자세 포인트: [기본, 상급 추가]
+const CUE={
+ '바벨 벤치프레스':['견갑골을 모아 벤치에 붙이고 발은 바닥에 고정, 바는 가슴 아래쪽으로','내릴 때 2~3초, 가슴에서 튕기지 않기. 안전바를 걸고 하기'],
+ '체스트 프레스 머신':['손잡이가 가슴 중간 높이가 되게 의자를 맞추기','팔꿈치를 다 잠그기 직전까지만, 내릴 때 천천히'],
+ '인클라인 덤벨 프레스':['벤치 각도는 30도 안팎, 손목을 팔꿈치 위에','윗가슴이 늘어나는 위치까지 내리고 잠깐 멈추기'],
+ '펙덱 플라이':['팔꿈치를 살짝 굽힌 각도를 끝까지 유지','어깨가 아프지 않은 범위에서 깊게 늘리고 모을 때 1초 조이기'],
+ '덤벨 숄더 프레스':['허리를 과하게 젖히지 말고 배에 힘 주기','귀 높이 아래까지 내리고 위에서 덤벨을 부딪치지 않기'],
+ '사이드 레터럴 레이즈':['가벼운 무게로, 어깨 높이까지만','몸을 흔들지 말고 내릴 때 2초 버티기'],
+ '케이블 푸시다운':['팔꿈치를 옆구리에 고정','아래에서 완전히 펴고 올라올 때 천천히'],
+ '오버헤드 익스텐션':['팔꿈치가 벌어지지 않게, 허리는 세우기','삼두가 늘어나는 아래 지점까지 천천히'],
+ '랫 풀다운':['가슴을 세우고 팔꿈치를 옆구리 쪽으로 당기기','어깨를 먼저 내린 뒤 당기고, 올릴 때 등을 늘리기'],
+ '시티드 케이블 로우':['허리를 세우고 상체를 크게 흔들지 않기','견갑골을 모으며 1초 멈추고 천천히 풀기'],
+ '바벨 로우':['엉덩이를 뒤로 빼고 허리를 곧게','바를 배꼽 쪽으로, 상체 각도를 세트 끝까지 유지'],
+ '체스트 서포티드 로우':['가슴을 패드에 붙이고 팔꿈치로 당기기','맨 아래에서 견갑골을 충분히 벌렸다가 당기기'],
+ '페이스 풀':['손을 얼굴 높이로, 팔꿈치는 바깥으로','끝에서 엄지가 뒤를 보게 돌리기'],
+ '리버스 펙덱':['팔꿈치를 살짝 굽히고 뒤로 벌리기','승모근이 올라가지 않게 어깨를 내린 채로'],
+ '덤벨 컬':['팔꿈치를 고정하고 몸통 흔들지 않기','내릴 때 3초, 맨 아래까지 펴기'],
+ '해머 컬':['손바닥이 마주 보게 유지','팔꿈치가 앞으로 밀리지 않게'],
+ '바벨 컬':['허리를 젖히지 않기','반동 없이, 내릴 때 천천히'],
+ '바벨 스쿼트':['발은 어깨너비, 무릎은 발끝 방향, 배에 힘','안전바를 맞추고, 깊이는 허리가 말리지 않는 곳까지'],
+ '레그 프레스':['허리와 엉덩이를 패드에서 떼지 않기','무릎을 완전히 잠그지 않고 깊이를 일정하게'],
+ '레그 익스텐션':['무릎 축을 기계 축에 맞추기','위에서 1초 멈추고 천천히 내리기'],
+ '고블릿 스쿼트':['덤벨을 가슴 앞에 붙이고 앉기','아래에서 1초 멈춰 반동 없애기'],
+ '불가리안 스플릿 스쿼트':['앞발에 체중을 싣고 균형부터 잡기','약한 다리부터, 같은 횟수로'],
+ '누워서 다리 펴고 들어올리기':['무릎을 편 채 반대 발 높이까지','허리가 뜨지 않게 천천히'],
+ '루마니안 데드리프트':['엉덩이를 뒤로 보내고 허리를 곧게','바를 다리에 붙이고 햄스트링이 늘어나는 곳까지만'],
+ '레그 컬':['골반이 뜨지 않게 누르기','끝까지 구부리고 2~3초에 걸쳐 펴기'],
+ '힙 쓰러스트':['턱을 당기고 위에서 엉덩이에 힘','허리를 젖히지 말고 갈비뼈를 내린 채 1초 멈춤'],
+ '카프 레이즈':['맨 아래까지 내렸다가 끝까지 올리기','아래에서 1초 늘리고 반동 없이'],
+ '플랭크':['머리부터 발꿈치까지 일직선, 숨 참지 않기','엉덩이에 힘을 주고 팔꿈치로 바닥을 당기는 느낌'],
+ '데드버그':['허리를 바닥에 붙인 채 팔다리 뻗기','숨을 내쉬며 천천히'],
+ '행잉 레그레이즈':['몸이 흔들리지 않게','골반을 말아 올리고 천천히 내리기'],
+ '푸시업':['몸통을 일직선으로, 힘들면 무릎 대기','가슴이 바닥 가까이 갈 때까지 천천히'],
+ '덤벨 플로어 프레스':['팔꿈치가 바닥에 살짝 닿으면 멈추고 밀기','바닥에서 튕기지 않기'],
+ '덤벨 플라이(바닥)':['팔꿈치를 살짝 굽힌 채 천천히 벌리기','바닥에 닿기 직전 잠깐 멈추기'],
+ '덤벨 킥백':['윗팔을 몸에 붙이고 고정','끝에서 1초 조이기'],
+ '의자 딥스':['흔들리지 않는 의자를 쓰고 어깨가 아프면 중단','팔꿈치는 뒤로, 내려가는 깊이는 편한 곳까지'],
+ '원암 덤벨 로우':['벤치에 손을 짚고 허리를 곧게','몸통을 돌리지 말고 팔꿈치를 골반 쪽으로'],
+ '덤벨 벤트오버 로우':['허리를 곧게, 상체를 고정','아래에서 등을 늘리고 위에서 모으기'],
+ '슈퍼맨':['팔다리를 살짝만 들기','허리를 꺾지 말고 1초 유지'],
+ '엎드려 Y-T 레이즈':['맨손이나 아주 가볍게','엄지를 위로, 어깨를 내린 채'],
+ '리어 델트 레이즈':['상체를 숙이고 팔을 옆으로','가벼운 무게로 반동 없이'],
+ '맨몸·고블릿 스쿼트':['무릎은 발끝 방향, 발바닥 전체로 밀기','내려갈 때 3초'],
+ '리버스 런지':['뒤로 한 발, 앞발로 밀어 일어나기','앞무릎이 안쪽으로 무너지지 않게'],
+ '덤벨 루마니안 데드리프트':['덤벨을 다리에 붙이고 엉덩이 뒤로','허리가 말리기 전에 멈추기'],
+ '글루트 브리지':['발뒤꿈치로 밀며 엉덩이 올리기','위에서 2초 멈춤'],
+ '싱글 레그 브리지':['골반이 기울지 않게','약한 쪽부터'],
+ '버드독':['허리를 고정하고 반대 팔다리 뻗기','뻗은 상태로 2초 버티기'],
+ '덤벨 벤치프레스':['덤벨을 가슴 옆까지 천천히, 발은 바닥에','손목을 세우고 위에서 부딪치지 않기'],
+ '덤벨 플라이':['팔꿈치를 살짝 굽히고 벤치에서 벌리기','어깨 높이보다 과하게 내리지 않기'],
+ '바벨 라잉 트라이셉스 익스텐션':['가벼운 무게로, 가능하면 보조자와. 바를 이마 위쪽으로','팔꿈치가 아프면 바로 덤벨 동작으로'],
+ '덤벨 오버헤드 익스텐션':['두 손으로 덤벨 하나를 잡고 머리 뒤로','팔꿈치는 앞을 보게, 천천히'],
+ '덤벨 풀오버':['벤치에 누워 팔을 머리 뒤로, 허리 뜨지 않게','어깨가 편한 범위까지만'],
+ '인클라인 덤벨 리어 델트 레이즈':['인클라인 벤치에 엎드려 옆으로 올리기','가볍게, 위에서 1초'],
+ '덤벨 스쿼트':['양손에 덤벨을 들고 허리를 곧게','내려갈 때 3초'],
+ '덤벨 리버스 런지':['덤벨을 들고 뒤로 한 발','보폭을 일정하게, 앞발로 밀기'],
+ '덤벨 레그 컬':['벤치에 엎드려 발 사이에 덤벨을 끼우고, 떨어지지 않게 가볍게','내릴 때 천천히'],
+ '덤벨 힙 쓰러스트':['덤벨을 골반 위에 올리고 잡기','위에서 2초 멈춤'],
+ '덤벨 카프 레이즈':['덤벨을 들고 발뒤꿈치를 끝까지 올리기','발판이 있으면 아래까지 늘리기']};
+function tipHtml(item,p,light,kg){
+  const cue=CUE[item.name]||['',''], single=/런지|스플릿|데드리프트|라잉 트라이셉스|덤벨 레그 컬|싱글 레그/.test(item.name); // 복합 동작이나 떨어뜨리기 쉬운 동작에는 강도 기법을 안 붙임
+  const rows=[['여유 횟수',rirFor(item,p,light)+' 더 할 수 있게']];
+  if(item.lead) rows.push(['준비 세트',warmFor(p.level,kg,item.name)+(kg?' (지난 무게 기준)':' (오늘 쓸 무게 기준)')]);
+  if(cue[0]) rows.push(['자세',cue[0]]);
+  if(p.level===2&&cue[1]) rows.push(['디테일',cue[1]]);
+  if(item.tech&&!single) rows.push(['강도 기법',TECH[item.tech]]);
+  return rows.map(([a,b])=>`<div><b>${a}</b> ${b}</div>`).join('');
+}
 
 function buildRoutine(p){
   const legs=p.legs===1||p.legs===2?p.legs:(p.level===0?1:2);
@@ -361,12 +483,14 @@ function buildRoutine(p){
       n=Math.max(2,Math.min(p.level===0?3:5,n));
       let rest=e[1]?(p.mins<=30?60:p.mins<=60?Math.min(base.rest,lead?90:75):base.rest):60;
       if(opt.light) rest=Math.min(rest,75);
+      if(lead&&p.mins>30&&!opt.light) rest=Math.max(rest,p.mins<=60?Math.min(lv.lead,p.level===2?105:90):lv.lead);
       let reps=e[1]?base.comp:base.iso;
       if(p.level===0&&e[1]) reps='10~12';
       if(opt.light) reps='12~15';
       else if(lead&&p.level===2) reps=opt.heavy?'4~6':'5~8';
       else if(lead&&p.level===1) reps=opt.heavy?'6~8':'8~10';
-      const cost=n*(40+rest)+60; // 1분은 이동·준비
+      if(p.sex==='f'&&p.level<2&&!opt.light&&UPPER.includes(part)) reps=WIDER[reps]||reps;
+      const cost=n*(40+rest)+60+(lead?lv.warm.length*30:0); // 1분은 이동·준비, 주 운동은 준비 세트 포함
       if(sec+cost>budget) continue;
       used.add(e[0]); sec+=cost; if(weak) boosted++;
       list.push({part,lead,compound:e[1],name:e[0],sets:n,reps:e[0]==='플랭크'?'30~60초':reps,rest,weak});
@@ -376,6 +500,11 @@ function buildRoutine(p){
     // 복합 → 보조 → 코어 순서, 같은 종류 안에서는 약점 보강 운동 먼저
     const rank=e=>e.lead?-1:(e.part==='core'?4:e.compound?0:2)+(e.weak?0:1);
     list.sort((a,b)=>rank(a)-rank(b));
+    // 강도 기법은 마지막 고립 운동 하나에만 (초보·가벼운 날·통증·60세 이상·30분 제외)
+    if(p.level>0&&!opt.light&&!careful(p)&&p.mins>30){
+      const iso=list.filter(e=>!e.compound&&e.part!=='core').pop();
+      if(iso) iso.tech=p.level;
+    }
     const stretch=areas.flatMap(a=>STRETCH[a].filter(s=>!s[2].some(x=>p.pain.includes(x))).slice(0,areas.length>2?1:2));
     // 전신 날은 순서대로 A·B·C
     return {type,title:/^full/.test(type)?title.replace(/전신 [ABC]/,'전신 '+'ABC'[index]):title,desc,stretch,list,light:!!opt.light,cardio,warm,cool,total:warm+cool+cardio+Math.round(sec/60)};
@@ -477,12 +606,12 @@ function buildMeals(n,opt={}){
 }
 
 // ---------- 기록: 다음 목표 ----------
-function nextHint(last,reps){
+function nextHint(last,reps,step=2.5){
   if(!last) return '';
   const done=`지난번 ${last.kg?last.kg+'kg × ':''}${last.reps}회`;
   const top=Number((reps.match(/~(\d+)/)||[])[1]);
   if(!top||reps.includes('초')) return done;
-  if(last.reps>=top) return done+(last.kg?` → 이번엔 ${last.kg+2.5}kg에 도전`:' → 횟수를 더 늘리거나 무게를 더해 보세요');
+  if(last.reps>=top) return done+(last.kg?` → 이번엔 ${last.kg+step}kg에 도전`:' → 횟수를 더 늘리거나 무게를 더해 보세요');
   return done+' → 같은 무게로 횟수를 1~2회 늘리기';
 }
 
@@ -558,7 +687,9 @@ function showMove(li,item){
   li.querySelector('.ex').textContent=item.name;
   li.querySelector('[data-kg]').value='';li.querySelector('[data-reps]').value='';
   li.querySelector('[data-kg]').setAttribute('aria-label',item.name+' 무게 kg');li.querySelector('[data-reps]').setAttribute('aria-label',item.name+' 횟수');
-  li.querySelector('.hint').textContent=nextHint(lastSet(load('workouts'),item.name),item.reps);
+  const last=lastSet(load('workouts'),item.name), day=view.routine.days[panel.dataset.panel];
+  li.querySelector('.hint').textContent=nextHint(last,item.reps,stepFor(item.part,view.plan,item.name));
+  li.querySelector('.tip div').innerHTML=tipHtml(item,view.plan,day.light,last&&last.kg);
 }
 // 운동이 바뀌면 다른 줄의 추천도 겹치지 않게 다시 계산
 function refreshFree(panel){
@@ -647,7 +778,7 @@ function render(input){
    `골격근량${mark('smm')} ${p.smm}kg, 체중의 ${(pf.ratio*100).toFixed(1)}% (${level[pf.muscle]}) → ${p.est.smm?'추정값이라 세트 수는 조정하지 않음':p.mins<60?'시간이 짧아 세트 수는 조정하지 않음':pf.muscle==='low'?'큰 근육을 쓰는 복합 운동의 세트를 늘림':pf.muscle==='high'?'부위별 보조 운동의 세트를 늘림':'기본 세트 수 적용'}`,
    `${input.days==='auto'?'추천 ':''}주 ${p.days}일, ${input.mins==='auto'?'추천 ':''}하루 ${p.mins}분 (경력과 목적 기준)`,
    `하루 소비 칼로리 추정 ${n.tdee}kcal`,
-   `${['초보','중급','상급'][p.level]} 기준: ${['머신·덤벨 위주, 운동당 2~3세트, 10~12회','첫 운동은 4세트 8~10회, 나머지는 3세트 안팎','첫 운동은 5세트 5~8회로 무겁게, 나머지 복합 운동은 4세트'][p.level]}${p.days>=4?`, 하체 주 ${r.legs}회`:''}`];
+   `${['초보','중급','상급'][p.level]} 기준: ${['머신·덤벨 위주, 운동당 2~3세트','첫 운동은 4세트, 나머지는 3세트 안팎','첫 운동은 5세트로 무겁게, 나머지 복합 운동은 4세트'][p.level]}${p.days>=4?`, 하체 주 ${r.legs}회`:''}`];
   const short=t=>t.split(' · ')[0].replace(/ \(.*\)/,'');
   const sub=t=>(t.split(' · ')[1]||'').replace(/ \(.*\)/,'').replace(/\(.*\)/,'');
   $('done').textContent=`루틴을 만들었어요. 주 ${p.days}일, ${n.kcal}kcal`;
@@ -655,6 +786,11 @@ function render(input){
   <div class="summary"><div><b>주 ${p.days}일</b><span>운동 횟수</span></div><div><b>${p.mins}분</b><span>하루 운동</span></div><div><b>${n.kcal}</b><span>하루 kcal</span></div></div>
   <div class="body-line"><span>BMI <b>${n.bmi.toFixed(1)}</b></span>${p.est.fat?`<span>체지방률 (추정) <b>${p.fat}%</b></span>`:''}<span>체지방량${mark('fat')} <b>${n.fatMass.toFixed(1)}kg</b></span><span>제지방량${mark('fat')} <b>${n.lean.toFixed(1)}kg</b></span><span>${p.est.smm?`골격근량 (추정) <b>${p.smm}kg</b></span><span>`:''}골격근 비율${mark('smm')} <b>${(pf.ratio*100).toFixed(1)}%</b></span><span>기초대사량${mark('bmr')} <b>${n.bmr}</b></span></div>
   ${warns.map(w=>`<div class="warn">${w}</div>`).join('')}
+  ${(c=>`<h2>${c.role}</h2><div class="note">${c.points.map(x=>`<p>${x}</p>`).join('')}</div>
+  <details><summary>4주 진행 계획</summary><div class="scroll"><table class="weeks"><tr><th>주</th><th>할 일</th><th>남길 횟수</th></tr>${c.weeks.map(w=>`<tr><td>${w[0]}</td><td>${w[1]}</td><td>${w[2]}</td></tr>`).join('')}</table></div><div class="sub">주차별로 남길 횟수는 이 표를 우선하고, 운동별 코치 팁은 평소 기준이에요.</div></details>
+  ${p.level===2?`<details><summary>부위별 주간 세트</summary><div class="sub">${Object.entries(weeklySets(r)).map(([k,v])=>names[k]+' '+v+'세트').join(' · ')}<br>이 루틴에서 직접 겨냥하는 세트만 센 값이에요. 복합 운동의 간접 자극과 직접 추가한 칸은 빠져 있어요.</div></details>`:''}
+  ${c.health?`<details><summary>건강 안내</summary><div class="sub">${c.health}</div></details>`:''}
+  <p class="sub">트레이너 역할은 이 페이지의 규칙으로 만든 안내이며 실제 트레이너의 지도가 아니에요. 4주 계획과 강도 기법은 현장 관행에 가까운 기준이에요.</p>`)(coach(p))}
   <h2>약점 부위</h2><div class="note">${weakText(p,r)}</div>
   <details><summary>이렇게 짠 이유</summary><div class="sub">${why.join('<br>')}<br>구분 기준은 이 페이지의 경험칙이며 인바디·의학 기준이 아니에요.</div></details>
   <h2>분할별 운동</h2>
@@ -666,11 +802,12 @@ function render(input){
     <ul class="stretch">${d.stretch.map(x=>`<li><span>${x[0]}</span><span>${x[1]}</span></li>`).join('')||'<li>통증 부위를 빼고 나니 추천할 동작이 없어요. 걷기만 하고, 동작은 전문가에게 확인해 주세요.</li>'}</ul>
     <div class="label">본 운동${sub(d.title)?' · '+sub(d.title):''}</div>
     <ol class="moves">${d.list.map((e,j)=>`<li data-move="${j}"><div class="name"><span class="ex">${e.name}</span>${e.weak?'<span class="tag">약점 보강</span>':''}<small>세트 사이 ${e.rest}초 휴식</small></div><div class="dose">${e.sets}세트<small>${e.reps.includes('초')?e.reps:e.reps+'회'}</small></div>
-      <div class="log"><input type="number" inputmode="decimal" min="0" max="500" step="0.5" data-kg aria-label="${e.name} 무게 kg" placeholder="kg"><input type="number" inputmode="numeric" min="0" max="100" data-reps aria-label="${e.name} 횟수" placeholder="횟수">${e.alts.length?'<button type="button" class="small" data-swap>운동 바꾸기</button>':''}<button type="button" class="small" data-free hidden></button><small class="hint">${nextHint(last(e.name),e.reps)}</small></div></li>`).join('')}</ol>
+      <div class="log"><input type="number" inputmode="decimal" min="0" max="500" step="0.5" data-kg aria-label="${e.name} 무게 kg" placeholder="kg"><input type="number" inputmode="numeric" min="0" max="100" data-reps aria-label="${e.name} 횟수" placeholder="횟수">${e.alts.length?'<button type="button" class="small" data-swap>운동 바꾸기</button>':''}<button type="button" class="small" data-free hidden></button><small class="hint">${nextHint(last(e.name),e.reps,stepFor(e.part,p,e.name))}</small></div>
+      <details class="tip"><summary>코치 팁</summary><div>${tipHtml(e,p,d.light,(last(e.name)||{}).kg)}</div></details></li>`).join('')}</ol>
     ${p.level===2?`<div class="label">내가 추가한 운동</div><ul class="extras">${extras.filter(x=>x.day===d.title&&!d.list.some(e=>e.name===x.name)).map(x=>extraRow(x.name)).join('')}</ul><button type="button" class="small wide" data-add>+ 운동 칸 추가</button>`:''}
     <button type="button" class="small wide" data-save="${i}">이 날 운동 기록 저장</button><div class="sub" data-saved="${i}" role="status"></div>
   </section>`).join('')}
-  <p class="sub">무게는 마지막 세트에서 ${r.rir} 더 할 수 있는 정도로 잡고, 횟수 상한을 채우면 올려 주세요.</p>
+  <p class="sub">무게는 운동별 "코치 팁"의 여유 횟수를 남기는 정도로 잡고, 횟수 상한을 채우면 올려 주세요.</p>
   <datalist id="exnames">${[...new Set(Object.values(EX[p.place]).flat().map(e=>e[0]).concat(p.place==='gym'?Object.values(FREE).flat().map(e=>e[0]):[]))].map(n=>`<option value="${n}">`).join('')}</datalist>
   <h2>하루 식단</h2>
   <button type="button" class="small" data-remeal>다른 메뉴 보기</button>
