@@ -203,7 +203,8 @@ function barValue(texts,min,max){
 }
 
 function sheetWeight(text,bar){
-  const line=text.split('\n').find(l=>/체\s*중|합하/.test(l)&&/\d{2,3}\.\d\s*\(\s*\d[\d. ]*~/.test(l));
+  // '체중조절'이 함께 읽힌 체지방량 줄은 제외
+  const line=text.split('\n').find(l=>(/합하/.test(l)||/체\s*중(?!\s*조절)/.test(l)&&!/지\s*방/.test(l))&&/\d{2,3}\.\d\s*\(\s*\d[\d. ]*~/.test(l));
   const table=line?Number(line.match(/(\d{2,3}\.\d)\s*\(\s*\d[\d. ]*~/)[1]):undefined;
   if(table!==undefined&&bar!==undefined&&table!==bar) return undefined; // 다르면 비워 두고 직접 확인
   const v=table!==undefined?table:bar;
@@ -675,13 +676,19 @@ function barEnd(c,box){
   return {x:left+x,y:top+rows.reduce((a,r)=>a+r,0)/rows.length};
 }
 
+// InBody270 결과지에서 체지방률 막대보다 위에 있는 거리 (화면 너비 대비)
+const ABOVE_FAT={weight:0.256,smm:0.214};
+
 // 결과지 그래프의 골격근량·체지방률: 영문 라벨 줄을 잘라 막대를 지우고 다시 읽음
 async function readBars(worker,c,data){
   const found={};
   for(const [label,key,min,max] of [['Weight','weight',35,200],['Skeletal','smm',10,70],['Percent','fat',3,60]]){
-    const word=(data.words||[]).find(w=>w.text===label); // 위쪽 그래프가 먼저 나옴
-    if(!word) continue;
-    const end=barEnd(c,word.bbox), W=c.width, texts=[];
+    // 위쪽 그래프의 라벨만 사용. 라벨을 못 읽으면 체지방률 줄과의 간격으로 위치를 계산
+    const W=c.width, words=data.words||[], base=words.find(w=>w.text==='Percent');
+    let box=(words.find(w=>w.text===label&&(!base||w.bbox.y0<=base.bbox.y0))||{}).bbox;
+    if(!box&&base&&ABOVE_FAT[key]) box={y0:base.bbox.y0-W*ABOVE_FAT[key]};
+    if(!box) continue;
+    const end=barEnd(c,box), texts=[];
     if(!end) continue;
     await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789.'});
     // 막대 바로 오른쪽의 숫자만 여러 배율로 읽어 비교
